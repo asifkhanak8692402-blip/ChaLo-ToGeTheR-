@@ -1,0 +1,3 @@
+mkdir -p lib/screens
+mv main.dart lib/main.dart
+mv auth_screen.dart home_screen.dart offer_ride_screen.dart find_ride_screen.dart main_shell.dart profile_screen.dart lib/screens/
