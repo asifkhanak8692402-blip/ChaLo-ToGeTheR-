@@ -41,3 +41,7 @@ The workflow build checks Dart compilation. Firebase runtime connection still de
 
 ## Not production-ready yet
 No route/geospatial matching, maps, driver/vehicle verification, SOS, live trip sharing, report/block, request acceptance, or server-side seat locking is implemented. Anonymous accounts do not verify a person's identity. Do not use this as a safety guarantee or invite public riders until safety, moderation, privacy, and legal review are complete.
+
+
+## Android build
+The GitHub Actions workflow validates the Firebase configuration, runs Flutter checks, and builds a debug APK for testing.
