@@ -1,29 +1,43 @@
-# ChaLo ToGeTheR — no-OTP rebuild
+# ChaLo ToGeTheR — fresh no-OTP app
 
-This branch begins a clean Flutter implementation of the free ride-companion app.
+A Flutter Android app for free, same-direction bike ride companionship.
 
-## Decisions
-- No phone OTP: Firebase Anonymous Authentication creates a guest account.
-- Free companion travel only: no fare, payments or commission.
-- One pillion seat per ride.
-- Home, Offer, Find and Profile screens.
-- Firebase Authentication + Cloud Firestore.
+## App decisions
+- No phone OTP. The intended sign-in method is Firebase Anonymous Authentication.
+- No fare, payment, commission, or paid ride.
+- One available pillion seat per ride.
+- Main screens: Home, Offer, Find, Profile.
+- Backend: Firebase Authentication + Cloud Firestore.
 
-## Current MVP scope
-- Basic Flutter screens are in `lib/main.dart`.
-- Riders can post a free ride; other guest users can see open rides and send a request.
-- No route-distance matching, maps, live trip sharing, SOS, identity/document checks, report/block, request acceptance or server-side seat locking yet.
-- This is not production-ready and must not be treated as a safety guarantee.
+## Current features
+- Offer a free ride with starting point, destination, and departure text.
+- View open rides posted by other guest users.
+- Send a ride request to a rider.
+- Guest account; no phone number or OTP prompt.
 
-## Firebase setup
-1. Firebase Console → Authentication → Sign-in method → enable **Anonymous**.
-2. Create/enable Cloud Firestore.
-3. Keep `android/app/google-services.json` in place and configure the Google Services Gradle plugin in a generated Flutter Android project.
-4. Run `flutter create . --platforms=android,ios` in a Flutter development environment if platform folders are missing/incomplete.
-5. Publish `firestore.rules` to Firebase.
-6. Run `flutter pub get` and `flutter run`.
+## Important: Firebase setup is still required
+The app code calls Firebase at startup. The repository's previously committed Google Services file was for a different Firebase project and must not be used for this app.
 
-The repository still needs a complete generated Flutter platform project and a build/test pass before an APK can be produced. iOS builds require Xcode on a Mac.
+1. Open Firebase Console and select project `chalo-together-v2-1214`.
+2. Open Project settings → Your apps → Android app.
+3. Confirm the Android package name used by this repository's generated Android project. Download a fresh `google-services.json` for that exact Android app.
+4. Replace `android/app/google-services.json` with that downloaded file. Do not share API keys or passwords in chat.
+5. In Firebase Authentication → Sign-in method, enable **Anonymous**.
+6. Create Firestore Database and publish this repository's `firestore.rules`.
 
-## Before real-world launch
-Get local legal/regulatory advice. Add verified driver/vehicle checks, moderation, report/block, emergency workflows, consent-based live trip sharing, privacy controls, and trusted server-side request acceptance/seat locking. Do not invite public riders before these are complete and reviewed.
+If the Android app has not yet been registered in Firebase, register it first using the package name in `android/app/build.gradle` after the Android project is generated.
+
+## Build an APK using GitHub Actions
+A workflow is included at `.github/workflows/android-apk.yml`. It generates the missing Android platform project, installs packages, runs `flutter analyze`, builds a debug APK, and uploads it as a workflow artifact.
+
+To run it from a phone:
+1. Open the repository → Actions.
+2. Select **Build Android APK**.
+3. Tap **Run workflow** on branch `fresh-app-no-otp`.
+4. Wait for the run to finish successfully.
+5. Open the run and download **chalo-together-debug-apk** from Artifacts.
+
+The workflow build checks Dart compilation. Firebase runtime connection still depends on the correct `google-services.json` and Firestore setup above.
+
+## Not production-ready yet
+No route/geospatial matching, maps, driver/vehicle verification, SOS, live trip sharing, report/block, request acceptance, or server-side seat locking is implemented. Anonymous accounts do not verify a person's identity. Do not use this as a safety guarantee or invite public riders until safety, moderation, privacy, and legal review are complete.
