@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 bool firebaseReady = false;
 bool guestSignedIn = false;
@@ -165,7 +168,12 @@ class MyRides extends StatelessWidget {
             final x = d.data();
             return Card(child: ListTile(leading: const Icon(Icons.two_wheeler),
               title: Text(x['originText'].toString() + ' → ' + x['destinationText'].toString()),
-              subtitle: Text(x['departureText'].toString() + ' • ' + x['status'].toString())));
+              subtitle: Text(x['departureText'].toString() + ' • ' + x['status'].toString()),
+              trailing: x['status'] == 'booked'
+                ? IconButton(tooltip: 'Live GPS and SOS', icon: const Icon(Icons.my_location), onPressed: () {
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActiveRide(rideId: d.id)));
+                  })
+                : null));
           }).toList());
         },
       )),
@@ -228,6 +236,113 @@ class Requests extends StatelessWidget {
       )),
     ]);
   }
+}
+
+
+class ActiveRide extends StatefulWidget {
+  final String rideId;
+  const ActiveRide({super.key, required this.rideId});
+  @override
+  State<ActiveRide> createState() => _ActiveRideState();
+}
+class _ActiveRideState extends State<ActiveRide> {
+  Stream<Position>? _positionStream;
+  StreamSubscription<Position>? _sub;
+  bool tracking = false, sendingSos = false;
+  String status = 'GPS sharing is off.';
+  DocumentReference<Map<String, dynamic>> get ride =>
+    FirebaseFirestore.instance.collection('rides').doc(widget.rideId);
+
+  Future<bool> _permission() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      setState(() => status = 'Phone location/GPS is off. Turn it on first.');
+      return false;
+    }
+    var p = await Geolocator.checkPermission();
+    if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
+    if (p == LocationPermission.denied || p == LocationPermission.deniedForever) {
+      setState(() => status = 'Location permission not granted.');
+      return false;
+    }
+    return true;
+  }
+  Future<void> startTracking() async {
+    if (!await _permission()) return;
+    try {
+      final pos = await Geolocator.getCurrentPosition();
+      await ride.collection('liveLocation').doc('current').set({
+        'latitude': pos.latitude, 'longitude': pos.longitude,
+        'accuracy': pos.accuracy, 'updatedAt': FieldValue.serverTimestamp(),
+        'sharing': true, 'updatedBy': FirebaseAuth.instance.currentUser!.uid,
+      });
+      _sub?.cancel();
+      _sub = Geolocator.getPositionStream(locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high, distanceFilter: 10,
+      )).listen((p) async {
+        try {
+          await ride.collection('liveLocation').doc('current').set({
+            'latitude': p.latitude, 'longitude': p.longitude,
+            'accuracy': p.accuracy, 'updatedAt': FieldValue.serverTimestamp(),
+            'sharing': true, 'updatedBy': FirebaseAuth.instance.currentUser!.uid,
+          });
+        } catch (_) {}
+      });
+      if (mounted) setState(() { tracking = true; status = 'Live GPS sharing while this screen stays active.'; });
+    } catch (_) { if (mounted) setState(() => status = 'Could not start GPS sharing.'); }
+  }
+  Future<void> stopTracking() async {
+    await _sub?.cancel(); _sub = null;
+    try { await ride.collection('liveLocation').doc('current').set({'sharing': false, 'updatedAt': FieldValue.serverTimestamp()}); } catch (_) {}
+    if (mounted) setState(() { tracking = false; status = 'GPS sharing stopped.'; });
+  }
+  Future<void> sendSos() async {
+    if (sendingSos) return;
+    setState(() => sendingSos = true);
+    try {
+      if (!await _permission()) return;
+      final p = await Geolocator.getCurrentPosition();
+      final uid = FirebaseAuth.instance.currentUser!.uid;
+      await ride.collection('sos').add({
+        'senderUid': uid, 'latitude': p.latitude, 'longitude': p.longitude,
+        'createdAt': FieldValue.serverTimestamp(), 'status': 'active',
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SOS alert saved for your ride partner. Call 112 if you are in immediate danger.')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SOS could not be sent. Try calling 112 directly.')));
+    } finally { if (mounted) setState(() => sendingSos = false); }
+  }
+  Future<void> call112() async {
+    final uri = Uri(scheme: 'tel', path: '112');
+    if (await canLaunchUrl(uri)) { await launchUrl(uri); }
+    else if (mounted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please dial 112 from your phone.'))); }
+  }
+  @override
+  void dispose() { _sub?.cancel(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Ride safety')),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      const Icon(Icons.location_searching, size: 54),
+      const SizedBox(height: 12),
+      const Text('GPS live sharing', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+      Text(status),
+      const SizedBox(height: 12),
+      FilledButton.icon(onPressed: tracking ? stopTracking : startTracking,
+        icon: Icon(tracking ? Icons.stop : Icons.my_location),
+        label: Text(tracking ? 'Stop GPS sharing' : 'Start GPS sharing')),
+      const SizedBox(height: 28),
+      const Text('Emergency help', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+      const Text('SOS saves your current location in this ride so the ride partner can view the alert in the app. It does not contact police or emergency services automatically.'),
+      const SizedBox(height: 12),
+      FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red),
+        onPressed: sendingSos ? null : sendSos,
+        icon: const Icon(Icons.sos), label: Text(sendingSos ? 'Sending SOS…' : 'Send SOS alert')),
+      OutlinedButton.icon(onPressed: call112, icon: const Icon(Icons.call), label: const Text('Call emergency number 112')),
+      const SizedBox(height: 20),
+      const Text('Important: GPS sharing currently works while this screen is active. Background/minimized tracking is not enabled yet. Do not rely on this app as your only emergency or safety method.', style: TextStyle(color: Colors.deepOrange)),
+    ]),
+  );
 }
 
 class Profile extends StatefulWidget {
