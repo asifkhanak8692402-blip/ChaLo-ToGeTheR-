@@ -247,7 +247,6 @@ class ActiveRide extends StatefulWidget {
   State<ActiveRide> createState() => _ActiveRideState();
 }
 class _ActiveRideState extends State<ActiveRide> {
-  Stream<Position>? _positionStream;
   StreamSubscription<Position>? _sub;
   bool tracking = false, sendingSos = false;
   String status = 'GPS sharing is off.';
