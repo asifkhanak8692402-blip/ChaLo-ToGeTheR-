@@ -2,35 +2,43 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function owner(rideId) {
+      return signedIn() && get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid;
+    }
     match /users/{uid} {
-      allow read, create: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'updatedAt']);
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt']);
       allow delete: if false;
     }
     match /rides/{rideId} {
-      allow read: if signedIn() && (resource.data.status == 'open'
-        || resource.data.riderUid == request.auth.uid
-        || resource.data.passengerUid == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.riderUid == request.auth.uid
-        && request.resource.data.status == 'open'
-        && request.resource.data.availableSeats == 1
+      allow read: if signedIn() && (resource.data.status == 'open' || resource.data.riderUid == request.auth.uid || resource.data.acceptedPassengerUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.riderUid == request.auth.uid
+        && request.resource.data.status == 'open' && request.resource.data.availableSeats == 1
         && request.resource.data.isFree == true
-        && request.resource.data.keys().hasOnly([
-          'riderUid', 'originText', 'destinationText', 'departureText',
-          'availableSeats', 'status', 'isFree', 'createdAt'
-        ]);
-      // Trusted Cloud Functions must handle acceptance, cancellation and seat locking before launch.
-      allow update, delete: if false;
+        && request.resource.data.keys().hasOnly(['riderUid','originText','destinationText','departureText','availableSeats','status','isFree','createdAt']);
+      allow update: if signedIn() && resource.data.riderUid == request.auth.uid
+        && resource.data.status == 'open' && request.resource.data.status == 'booked'
+        && request.resource.data.availableSeats == 0
+        && request.resource.data.acceptedPassengerUid is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','availableSeats','acceptedPassengerUid'])
+        && getAfter(/databases/$(database)/documents/rides/$(rideId)/requests/$(request.resource.data.acceptedPassengerUid)).data.status == 'accepted';
+      allow delete: if false;
       match /requests/{requestId} {
-        allow read: if signedIn() && (request.auth.uid == requestId
-          || get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid);
+        allow read: if signedIn() && (request.auth.uid == requestId || owner(rideId));
         allow create: if signedIn() && requestId == request.auth.uid
           && request.resource.data.passengerUid == request.auth.uid
           && request.resource.data.status == 'pending'
-          && request.resource.data.keys().hasOnly(['passengerUid', 'status', 'createdAt']);
-        allow update, delete: if false;
+          && request.resource.data.keys().hasOnly(['passengerUid','status','createdAt']);
+        allow update: if signedIn() && owner(rideId)
+          && resource.data.status == 'pending'
+          && request.resource.data.passengerUid == resource.data.passengerUid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.status in ['accepted','rejected']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+        allow delete: if false;
       }
     }
   }
