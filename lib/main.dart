@@ -3,10 +3,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+bool firebaseReady = false;
+String? startupError;
+bool guestSignedIn = false;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  await FirebaseAuth.instance.signInAnonymously();
+  try {
+    await Firebase.initializeApp();
+    firebaseReady = true;
+    try {
+      await FirebaseAuth.instance.signInAnonymously();
+      guestSignedIn = FirebaseAuth.instance.currentUser != null;
+    } catch (e) {
+      startupError = 'Guest sign-in unavailable. Check Firebase Anonymous Authentication and internet connection.';
+    }
+  } catch (e) {
+    startupError = 'Firebase could not start. Check the Android Firebase configuration and internet connection.';
+  }
   runApp(const ChaloApp());
 }
 
@@ -29,7 +43,15 @@ class _ShellState extends State<Shell> {
   int tab = 0;
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: [const Home(), const Offer(), const Find(), const Profile()][tab]),
+    body: SafeArea(child: Column(children: [
+      if (startupError != null)
+        MaterialBanner(
+          content: Text(startupError!),
+          leading: const Icon(Icons.cloud_off),
+          actions: [TextButton(onPressed: () {}, child: const Text('OK'))],
+        ),
+      Expanded(child: [const Home(), const Offer(), const Find(), const Profile()][tab]),
+    ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
       NavigationDestination(icon: Icon(Icons.add_road), label: 'Offer'),
@@ -67,6 +89,10 @@ class _OfferState extends State<Offer> {
   @override
   void dispose() { from.dispose(); to.dispose(); time.dispose(); super.dispose(); }
   Future<void> post() async {
+    if (!firebaseReady || !guestSignedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Guest sign-in is unavailable. Check internet and enable Anonymous sign-in in Firebase.')));
+      return;
+    }
     if ([from, to, time].any((c) => c.text.trim().isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fill all fields first.'))); return;
     }
@@ -103,7 +129,14 @@ class _OfferState extends State<Offer> {
 class Find extends StatelessWidget {
   const Find({super.key});
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) {
+    if (!firebaseReady || !guestSignedIn) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Ride search needs an internet connection and Firebase Guest sign-in. You can still explore the app.'),
+      ));
+    }
+    return Column(children: [
     const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.centerLeft, child: Text('Find a ride', style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)))),
     Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance.collection('rides').where('status', isEqualTo: 'open').limit(50).snapshots(),
@@ -130,6 +163,7 @@ class Find extends StatelessWidget {
       },
     )),
   ]);
+  }
 }
 
 class Profile extends StatelessWidget {
