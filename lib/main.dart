@@ -298,7 +298,7 @@ class _ActiveRideState extends State<ActiveRide> {
   }
   Future<void> stopTracking() async {
     await _sub?.cancel(); _sub = null;
-    try { await ride.collection('liveLocation').doc('current').set({'sharing': false, 'updatedAt': FieldValue.serverTimestamp()}); } catch (_) {}
+    try { await ride.collection('liveLocation').doc('current').set({'sharing': false, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': FirebaseAuth.instance.currentUser!.uid}, SetOptions(merge: true)); } catch (_) {}
     if (mounted) setState(() { tracking = false; status = 'GPS sharing stopped.'; });
   }
   Future<void> sendSos() async {
