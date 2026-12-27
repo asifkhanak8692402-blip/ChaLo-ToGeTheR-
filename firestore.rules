@@ -103,6 +103,8 @@ service cloud.firestore {
           && requestId == request.auth.uid
           && request.resource.data.passengerUid == request.auth.uid
           && request.resource.data.status == 'pending'
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.status == 'open'
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid != request.auth.uid
           && request.resource.data.keys().hasOnly([
             'passengerUid','status','createdAt'
           ]);
