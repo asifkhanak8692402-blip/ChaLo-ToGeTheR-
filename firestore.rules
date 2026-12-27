@@ -26,6 +26,28 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','availableSeats','acceptedPassengerUid'])
         && getAfter(/databases/$(database)/documents/rides/$(rideId)/requests/$(request.resource.data.acceptedPassengerUid)).data.status == 'accepted';
       allow delete: if false;
+
+      match /liveLocation/{locationId} {
+        allow read: if signedIn() && (get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid
+          || get(/databases/$(database)/documents/rides/$(rideId)).data.acceptedPassengerUid == request.auth.uid);
+        allow create, update: if signedIn()
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.status == 'booked'
+          && request.resource.data.keys().hasOnly(['latitude','longitude','accuracy','updatedAt','sharing','updatedBy'])
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if false;
+      }
+      match /sos/{alertId} {
+        allow read: if signedIn() && (get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid
+          || get(/databases/$(database)/documents/rides/$(rideId)).data.acceptedPassengerUid == request.auth.uid);
+        allow create: if signedIn()
+          && (get(/databases/$(database)/documents/rides/$(rideId)).data.riderUid == request.auth.uid
+            || get(/databases/$(database)/documents/rides/$(rideId)).data.acceptedPassengerUid == request.auth.uid)
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.status == 'active'
+          && request.resource.data.keys().hasOnly(['senderUid','latitude','longitude','createdAt','status']);
+        allow update, delete: if false;
+      }
       match /requests/{requestId} {
         allow read: if signedIn() && (request.auth.uid == requestId || owner(rideId));
         allow create: if signedIn() && requestId == request.auth.uid
