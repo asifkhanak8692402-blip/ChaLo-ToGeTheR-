@@ -41,7 +41,7 @@ class Shell extends StatefulWidget {
 }
 class _ShellState extends State<Shell> {
   int tab = 0;
-  static const pages = [Home(), Offer(), Find(), MyRides(), Requests(), Profile()];
+  static const pages = [Home(), Offer(), Find(), MyRides(), Requests(), MyRequests(), Profile()];
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Column(children: [
@@ -54,6 +54,7 @@ class _ShellState extends State<Shell> {
       NavigationDestination(icon: Icon(Icons.search), label: 'Find'),
       NavigationDestination(icon: Icon(Icons.two_wheeler), label: 'My Rides'),
       NavigationDestination(icon: Icon(Icons.inbox_outlined), label: 'Requests'),
+      NavigationDestination(icon: Icon(Icons.map_outlined), label: 'My Requests'),
       NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
     ]),
   );
@@ -276,8 +277,14 @@ class _ActiveRideState extends State<ActiveRide> {
         'sharing': true, 'updatedBy': FirebaseAuth.instance.currentUser!.uid,
       });
       _sub?.cancel();
-      _sub = Geolocator.getPositionStream(locationSettings: const LocationSettings(
+      _sub = Geolocator.getPositionStream(locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.high, distanceFilter: 10,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'ChaLo ToGeTheR live location',
+          notificationText: 'Sharing your ride location with your accepted ride partner.',
+          notificationChannelName: 'Ride location sharing',
+          enableWakeLock: true, setOngoing: true,
+        ),
       )).listen((p) async {
         try {
           await ride.collection('liveLocation').doc('current').set({
@@ -343,6 +350,92 @@ class _ActiveRideState extends State<ActiveRide> {
       const Text('Important: GPS sharing currently works while this screen is active. Background/minimized tracking is not enabled yet. Do not rely on this app as your only emergency or safety method.', style: TextStyle(color: Colors.deepOrange)),
     ]),
   );
+}
+
+
+class MyRequests extends StatelessWidget {
+  const MyRequests({super.key});
+  @override
+  Widget build(BuildContext context) {
+    if (!signedIn) return const Center(child: Text('Sign-in required.'));
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    return Column(children: [
+      const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.centerLeft, child: Text('My accepted rides', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)))),
+      Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance.collection('rides').where('acceptedPassengerUid', isEqualTo: uid).where('status', isEqualTo: 'booked').snapshots(),
+        builder: (context, snap) {
+          if (snap.hasError) return const Center(child: Text('Could not load accepted rides. Check Firestore rules.'));
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          if (snap.data!.docs.isEmpty) return const Center(child: Text('No accepted ride requests yet.'));
+          return ListView(children: snap.data!.docs.map((d) {
+            final x = d.data();
+            return Card(child: ListTile(
+              leading: const Icon(Icons.two_wheeler),
+              title: Text('${x['originText']} → ${x['destinationText']}'),
+              subtitle: Text('${x['departureText']} • Free ride'),
+              trailing: IconButton(tooltip: 'Live location and SOS', icon: const Icon(Icons.map), onPressed: () {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => PassengerRide(rideId: d.id)));
+              }),
+            ));
+          }).toList());
+        },
+      )),
+    ]);
+  }
+}
+
+class PassengerRide extends StatelessWidget {
+  final String rideId;
+  const PassengerRide({super.key, required this.rideId});
+  @override
+  Widget build(BuildContext context) {
+    final ride = FirebaseFirestore.instance.collection('rides').doc(rideId);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ride live map & safety')),
+      body: ListView(padding: const EdgeInsets.all(18), children: [
+        const Text('Rider live location', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: ride.collection('liveLocation').doc('current').snapshots(),
+          builder: (context, snap) {
+            final v = snap.data?.data();
+            if (v == null || v['sharing'] != true) return const ListTile(leading: Icon(Icons.location_off), title: Text('Rider is not sharing location right now.'));
+            final lat = (v['latitude'] as num).toDouble(), lng = (v['longitude'] as num).toDouble();
+            return Card(child: ListTile(
+              leading: const Icon(Icons.my_location),
+              title: Text('Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}'),
+              subtitle: Text('Accuracy: ${(v['accuracy'] as num?)?.round() ?? 0} m'),
+              trailing: IconButton(icon: const Icon(Icons.directions), onPressed: () async {
+                final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }),
+            ));
+          },
+        ),
+        const SizedBox(height: 20),
+        const Text('SOS alerts', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: ride.collection('sos').orderBy('createdAt', descending: true).limit(10).snapshots(),
+          builder: (context, snap) {
+            if (snap.hasError) return const Text('Could not load SOS alerts.');
+            if (!snap.hasData || snap.data!.docs.isEmpty) return const ListTile(leading: Icon(Icons.shield_outlined), title: Text('No SOS alerts for this ride.'));
+            return Column(children: snap.data!.docs.map((d) {
+              final a = d.data(); final lat = (a['latitude'] as num).toDouble(), lng = (a['longitude'] as num).toDouble();
+              return Card(color: Colors.red.shade50, child: ListTile(
+                leading: const Icon(Icons.sos, color: Colors.red),
+                title: const Text('SOS ALERT', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                subtitle: Text('Location: ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}'),
+                trailing: IconButton(icon: const Icon(Icons.map), onPressed: () async {
+                  await launchUrl(Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng'), mode: LaunchMode.externalApplication);
+                }),
+              ));
+            }).toList());
+          },
+        ),
+        const SizedBox(height: 16),
+        const Text('If there is immediate danger, call 112. This screen does not contact emergency services automatically.', style: TextStyle(color: Colors.deepOrange)),
+      ]),
+    );
+  }
 }
 
 class Profile extends StatefulWidget {
