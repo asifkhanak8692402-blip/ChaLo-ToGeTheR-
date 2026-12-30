@@ -1,0 +1,42 @@
+name: Build APK
+
+on:
+  push:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android project files
+        run: |
+          rm -f lib
+          flutter create --platforms=android --org com.example --project-name chalo_together .
+
+      - name: Prepare Flutter sources
+        run: |
+          mv *.dart lib/
+          sed -i "1a import 'home_screen.dart';" lib/main.dart
+
+      - name: Allow network access
+        run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/><application|' android/app/src/main/AndroidManifest.xml
+
+      - run: flutter pub get
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chalo-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
